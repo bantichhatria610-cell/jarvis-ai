@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#030b1a">
+<title>JARVIS Assistant</title>
+<style>
+/* ===== Colors ===== */
+:root{--bg:#030b1a;--blue:#2bb8ff;--ice:#d9f4ff;--dim:#6f9bc4;--panel:#0a1d38}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:system-ui,"Noto Sans Devanagari",sans-serif;color:var(--ice);
+  background:
+    linear-gradient(#2bb8ff0d 1px,transparent 1px) 0 0/32px 32px,
+    linear-gradient(90deg,#2bb8ff0d 1px,transparent 1px) 0 0/32px 32px,
+    var(--bg);
+}
+.app{height:100vh;height:100dvh;max-width:480px;margin:auto;display:flex;flex-direction:column;padding:12px;gap:10px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;font-weight:300;letter-spacing:8px;color:var(--blue);text-shadow:0 0 12px var(--blue)}
+button,input{font:inherit;color:inherit;border:1px solid #2bb8ff66;background:var(--panel);border-radius:24px;padding:10px 16px;outline-offset:2px}
+button{cursor:pointer}
+
+/* ===== Holographic core ===== */
+.core{position:relative;width:150px;height:150px;margin:0 auto;flex:none}
+.ring{position:absolute;border-radius:50%;border:2px solid transparent;animation:spin 8s linear infinite}
+.r1{inset:0;border-top-color:var(--blue);border-bottom-color:var(--blue)}
+.r2{inset:12px;border:3px dashed #2bb8ff77;animation-duration:14s;animation-direction:reverse}
+.r3{inset:26px;border-left-color:var(--ice);border-right-color:var(--blue);animation-duration:3s}
+#mic{position:absolute;inset:38px;border-radius:50%;font-size:30px;padding:0;background:radial-gradient(#1873b8,#06152c);box-shadow:0 0 24px var(--blue)}
+.listening .ring{animation-duration:1.2s}
+.listening #mic{animation:pulse .9s infinite alternate}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{to{box-shadow:0 0 55px 12px var(--blue)}}
+@media (prefers-reduced-motion:reduce){.ring,#mic{animation:none!important}}
+#status{text-align:center;color:var(--dim);font-size:14px}
+
+/* ===== Chat ===== */
+#chat{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:8px;border:1px solid #2bb8ff40;border-radius:14px;padding:10px;background:#06152ccc}
+.msg{white-space:pre-wrap;max-width:85%;padding:9px 13px;border-radius:14px;line-height:1.5;overflow-wrap:anywhere}
+.bot{align-self:flex-start;background:var(--panel);border-left:3px solid var(--blue)}
+.user{align-self:flex-end;background:#0f4d80}
+.msg a{color:var(--blue);display:block;margin-top:4px}
+form{display:flex;gap:8px}
+input{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <h1>JARVIS</h1>
+    <button id="lang">English</button>
+  </header>
+
+  <div class="core">
+    <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+    <button id="mic" aria-label="Speak a command">🎤</button>
+  </div>
+  <p id="status"></p>
+
+  <div id="chat" aria-live="polite"></div>
+
+  <form id="form">
+    <input id="text" autocomplete="off">
+    <button>Send</button>
+  </form>
+</div>
+
+<script>
+// ===== 1. Page elements =====
+const $ = id => document.getElementById(id);
+let lang = "en";
+
+// ===== 2. All text in both languages =====
+const T = {
+  en: {
+    button: "English", voice: "en-IN", ready: "Tap the mic and speak",
+    listening: "Listening...", placeholder: "Type a command",
+    hello: "Hello, I am Jarvis. How can I help you?",
+    name: "I am Jarvis, your personal assistant.",
+    time: "The time is ", date: "Today is ", fine: "All systems are working well.",
+    open: "Opening ", search: "Here is the search for ", answer: "The answer is ",
+    help: "Try: time, date, open YouTube, search cricket news, 25 times 4, or tell me a joke.",
+    unknown: "I don't know that yet. Say \"help\", or search for it here.",
+    noMic: "Voice input is not supported here. Use Chrome, or type instead.",
+    micError: "Mic did not work. Allow microphone access and open the app over https.",
+    joke: "Why do programmers prefer dark mode? Because light attracts bugs."
+  },
+  hi: {
+    button: "हिन्दी", voice: "hi-IN", ready: "माइक दबाएँ और बोलें",
+    listening: "सुन रहा हूँ...", placeholder: "अपना आदेश लिखें",
+    hello: "नमस्ते, मैं जार्विस हूँ। मैं आपकी क्या मदद करूँ?",
+    name: "मैं जार्विस हूँ, आपका सहायक।",
+    time: "अभी समय है ", date: "आज की तारीख है ", fine: "मैं बिल्कुल ठीक हूँ।",
+    open: "खोल रहा हूँ ", search: "यह रही खोज: ", answer: "जवाब है ",
+    help: "बोलकर देखें: समय, तारीख, यूट्यूब खोलो, क्रिकेट समाचार खोजो, 25 गुणा 4, या चुटकुला सुनाओ।",
+    unknown: "यह मुझे अभी नहीं आता। \"मदद\" बोलें, या यहाँ खोजें।",
+    noMic: "यहाँ आवाज़ पहचान उपलब्ध नहीं है। Chrome इस्तेमाल करें या लिखें।",
+    micError: "माइक नहीं चला। माइक की अनुमति दें और ऐप को https पर खोलें।",
+    joke: "टीचर: तुम देर से क्यों आए? छात्र: बाहर बोर्ड लगा था, धीरे चलें।"
+  }
+};
+
+// ===== 3. Chat and voice output =====
+function addMessage(text, who, link) {
+  const div = document.createElement("div");
+  div.className = "msg " + who;
+  div.textContent = text;
+  if (link) {
+    const a = document.createElement("a");
+    a.href = link; a.target = "_blank"; a.rel = "noopener";
+    a.textContent = lang === "hi" ? "लिंक खोलें" : "Open link";
+    div.appendChild(a);
+  }
+  $("chat").appendChild(div);
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = T[lang].voice;
+  speechSynthesis.speak(u);
+}
+
+function reply(text, link) {
+  addMessage(text, "bot", link);
+  speak(text);
+}
+
+// ===== 4. The "brain": Claude, through our own server =====
+const sites = {
+  youtube: ["https://youtube.com", "youtube", "यूट्यूब"],
+  google: ["https://google.com", "google", "गूगल"],
+  whatsapp: ["https://web.whatsapp.com", "whatsapp", "व्हाट्सएप", "व्हाट्सऐप"],
+  maps: ["https://maps.google.com", "maps", "मैप"]
+};
+let history = [];   // conversation memory (cleared when the page reloads)
+let busy = false;
+let password = "";
+
+async function handle(input) {
+  if (busy) return;
+  addMessage(input, "user");
+  const q = input.toLowerCase();
+
+  // "Open YouTube" works instantly, without using AI credits
+  if (/open|खोल|ओपन/.test(q)) {
+    for (const [name, [url, ...words]] of Object.entries(sites)) {
+      if (words.some(w => q.includes(w))) {
+        window.open(url, "_blank");
+        return reply(T[lang].open + name, url);
+      }
+    }
+  }
+
+  password = password || prompt("JARVIS password:") || "";
+  const messages = [...history, { role: "user", content: input.slice(0, 4000) }];
+  busy = true;
+  $("status").textContent = lang === "hi" ? "सोच रहा हूँ..." : "Thinking...";
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-app-password": encodeURIComponent(password) },
+      body: JSON.stringify({ messages, lang, now: new Date().toString() })
+    });
+    if (res.status === 401) {
+      password = "";
+      return reply(lang === "hi" ? "पासवर्ड गलत है। फिर से भेजें।" : "Wrong password. Please send again.");
+    }
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    // Keep the last 20 messages as context
+    history = [...messages, { role: "assistant", content: data.reply.slice(0, 4000) }].slice(-20);
+    reply(data.reply);
+  } catch (err) {
+    reply(lang === "hi" ? "AI से संपर्क नहीं हो पाया। थोड़ी देर बाद कोशिश करें।" : "I could not reach the AI. Please try again shortly.");
+  } finally {
+    busy = false;
+    $("status").textContent = T[lang].ready;
+  }
+}
+
+// ===== 5. Voice input =====
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+
+function stopUI() {
+  listening = false;
+  $("app").classList.remove("listening");
+  $("status").textContent = T[lang].ready;
+}
+
+$("mic").onclick = () => {
+  if (!Recognition) return reply(T[lang].noMic);
+  if (listening) return rec.stop();
+  speechSynthesis.cancel();
+  rec = new Recognition();
+  rec.lang = T[lang].voice;
+  rec.onresult = e => handle(e.results[0][0].transcript);
+  rec.onerror = () => reply(T[lang].micError);
+  rec.onend = stopUI;
+  rec.start();
+  listening = true;
+  $("app").classList.add("listening");
+  $("status").textContent = T[lang].listening;
+};
+
+// ===== 6. Typing and language switch =====
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const value = $("text").value.trim();
+  if (value) handle(value);
+  $("text").value = "";
+};
+
+function applyLanguage() {
+  $("lang").textContent = T[lang].button;
+  $("status").textContent = T[lang].ready;
+  $("text").placeholder = T[lang].placeholder;
+}
+
+$("lang").onclick = () => {
+  if (listening) rec.abort();
+  lang = lang === "en" ? "hi" : "en";
+  applyLanguage();
+  reply(T[lang].hello);
+};
+
+applyLanguage();
+addMessage(T[lang].hello, "bot");
+</script>
+</body>
+</html>
